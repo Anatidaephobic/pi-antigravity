@@ -134,6 +134,66 @@ assert.ok(systemText(sectionReq).includes("You are a helpful coding assistant.")
 assert.ok(systemText(sectionReq).includes("Follow all coding conventions."));
 assert.deepEqual(declarations(sectionReq), ["bash"]);
 
+// Regression: the stock Pi preamble can trigger a false upstream RESOURCE_EXHAUSTED.
+const piPreamble =
+  "You are a coding assistant running inside pi, a coding agent harness. " +
+  "Help users inspect files, run commands, and modify code.";
+const compatiblePiPreamble =
+  "You are a coding assistant in Pi. Help users inspect files, run commands, and modify code.";
+const retainedRules = `Keep every tool rule and safety instruction.\nQuoted example: ${piPreamble}`;
+for (const promptContext of [
+  {
+    systemPrompt: `${piPreamble}\n\n${retainedRules}`,
+    tools: [bashTool],
+    messages: [{ role: "user", content: piPreamble, timestamp: 1 }],
+  },
+  {
+    messages: [
+      {
+        role: "system",
+        content: `${piPreamble}\n\n${retainedRules}`,
+        toolsAdded: [bashTool],
+        timestamp: 0,
+      },
+      { role: "user", content: piPreamble, timestamp: 1 },
+    ],
+  },
+  {
+    messages: [
+      {
+        role: "system",
+        sections: { preamble: piPreamble, rules: retainedRules },
+        toolsAdded: [bashTool],
+        timestamp: 0,
+      },
+      { role: "user", content: piPreamble, timestamp: 1 },
+    ],
+  },
+]) {
+  const originalContext = JSON.stringify(promptContext);
+  const request = buildRequest(
+    testModel,
+    promptContext as Context,
+    "test-project",
+    {},
+    "gemini-3.8-flash",
+  );
+  assert.equal(systemText(request), `${compatiblePiPreamble}\n\n${retainedRules}`);
+  assert.deepEqual(declarations(request), ["bash"], "tool declarations must stay intact");
+  assert.ok(JSON.stringify(request.request.contents).includes(piPreamble), "user text stays intact");
+  assert.equal(JSON.stringify(promptContext), originalContext, "source transcript must not mutate");
+}
+
+const customPrompt = `Custom assistant instructions.\n${piPreamble}`;
+const customRequest = buildRequest(
+  testModel,
+  { ...legacyContext, systemPrompt: customPrompt },
+  "test-project",
+  {},
+  "gemini-3.8-flash",
+);
+assert.equal(systemText(customRequest), customPrompt, "embedded/quoted preambles must not change");
+
 const multiTurnContext = {
   messages: [
     {

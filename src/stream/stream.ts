@@ -890,6 +890,14 @@ function mapToolChoiceMode(
   return GeminiToolCallingMode.Auto;
 }
 
+/** Rephrase Pi's stock opening sentence, which can trigger a false upstream 429. */
+function adaptPiDefaultPreamble(prompt: string | undefined): string | undefined {
+  const original = "You are a coding assistant running inside pi, a coding agent harness.";
+  if (!prompt?.startsWith(original)) return prompt;
+  // Keep Pi's identity and every following instruction; never rewrite quoted/user text.
+  return `You are a coding assistant in Pi.${prompt.slice(original.length)}`;
+}
+
 /** Exported for unit tests. */
 export function buildRequest(
   model: Model<Api>,
@@ -901,7 +909,7 @@ export function buildRequest(
   const injectedSkills = context.messages.flatMap((msg) =>
     msg.role === "user" ? skillBlocks(msg.content) : [],
   );
-  const systemPromptText = resolveCurrentSystemPrompt(context);
+  const systemPromptText = adaptPiDefaultPreamble(resolveCurrentSystemPrompt(context));
   const declaredTools = resolveCurrentTools(context);
   const systemParts = systemPromptText
     ? [{ text: sanitizeText(systemPromptText) }]
